@@ -1,0 +1,24 @@
+# 公开仓库仅收录下列规则文件。新增规则须显式审核、放行。
+*
+!/.gitignore
+!/AGENTS.md
+!/CLAUDE.md
+!/GEMINI.md
+!/README.md
+!/agent/
+!/agent/自检.mjs
+!/agent/环境约定.md
+!/agent/验收场景.md
+!/agent/流程/
+!/agent/流程/修改与验证.md
+!/agent/流程/协作与记录.md
+!/agent/流程/外部操作.md
+!/agent/流程/开发与发布.md
+!/agent/流程/排障与恢复.md
+!/agent/流程/研究与创作.md
+!/agent/流程/资料与归档.md
+!/agent/模板/
+!/agent/模板/专项流程.md
+!/agent/模板/任务记录.md
+!/agent/模板/事实与决策.md
+!/agent/模板/项目约定.md

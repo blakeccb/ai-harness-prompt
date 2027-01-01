@@ -2,10 +2,11 @@
 import { readFileSync, readdirSync, lstatSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const expected = [
-  'AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'README.md',
+  '.gitignore', 'AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'README.md',
   'agent/环境约定.md', 'agent/验收场景.md', 'agent/自检.mjs'
 ];
 const errors = [];
@@ -57,8 +58,8 @@ for (const [name, directive] of [['CLAUDE.md', '@AGENTS.md'], ['GEMINI.md', '@./
   if (files.get(name) !== directive) errors.push(name + ' 应只导入同级 AGENTS.md');
 }
 const core = files.get('AGENTS.md') || '';
-const ids = core.match(/\bAHP-\d+\.\d+\b/g) ?? [];
-if (ids.length !== 1) errors.push('AGENTS.md 应包含唯一的规则版本标识');
+const ids = core.match(/\bAHP-[\d.]+/g) ?? [];
+if (ids.length !== 1 || !/^AHP-\d+\.\d+\.\d+$/.test(ids[0])) errors.push('AGENTS.md 应包含唯一的三段式版本标识');
 if (/^\s*@/m.test(core)) errors.push('主规则存在额外导入，请排除循环引用和宿主间差异');
 const sections = [...core.matchAll(/^## (\d+)\. /gm)].map(m => Number(m[1]));
 if (sections.length < 6 || sections.some((n, i) => n !== i + 1)) {
@@ -92,6 +93,29 @@ for (const name of expected.filter(s => s.startsWith('agent/') && /\.md$/i.test(
   if (!reachable.has(name)) errors.push('从 AGENTS.md 无法到达 ' + name);
   else if (name.startsWith('agent/流程/') && !graph.get('AGENTS.md').has(name)) {
     errors.push('主规则缺少直接流程入口 ' + name);
+  }
+}
+// .gitignore 的规则有顺序。只接受先排除全部，再精确放行目录和规则文件。
+const patterns = (files.get('.gitignore') ?? '').split('\n').filter(s => s && !s.startsWith('#'));
+const allowed = new Set(['!/agent/', '!/agent/流程/', '!/agent/模板/', ...expected.map(s => '!/' + s)]);
+if (patterns.shift() !== '*' || patterns.some(s => !allowed.delete(s)) || allowed.size) {
+  errors.push('.gitignore 应仅放行规则目录及核准文件，逐项检查新增路径');
+}
+if (process.argv.includes('--git')) {
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+  try {
+    if (git('rev-parse', '--show-prefix').trim()) throw new Error('当前规则目录不是独立仓库根');
+    const missing = new Set(expected);
+    for (const row of git('ls-files', '--stage', '-z').split('\0').filter(Boolean)) {
+      const [meta, name] = row.split('\t');
+      if (!/^100(644|755) [0-9a-f]+ 0$/.test(meta) || !missing.delete(name)) {
+        errors.push('索引含非规则路径、特殊文件或冲突项 ' + JSON.stringify(name));
+      }
+    }
+    for (const name of missing) errors.push('索引缺少 ' + name);
+    if (git('diff', '--name-only', '--', '.gitignore')) errors.push('白名单与索引不一致');
+  } catch (e) {
+    errors.push('Git 核对失败 — ' + e.message);
   }
 }
 // 只提示可能改变加载结果的本地约定，不打开配置，也不替用户改它们。
